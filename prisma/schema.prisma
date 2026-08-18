@@ -1,0 +1,214 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  ADMIN
+}
+
+enum CertificateStatus {
+  ISSUED
+  REVOKED
+}
+
+enum VerificationResult {
+  VALID
+  REVOKED
+  NOT_FOUND
+}
+
+enum AuditAction {
+  CERTIFICATE_ISSUED
+  CERTIFICATE_REVOKED
+  CERTIFICATE_DOWNLOADED
+  BULK_ISSUE_COMPLETED
+  ADMIN_LOGIN
+  ADMIN_LOGOUT
+}
+
+enum BulkRowStatus {
+  SUCCESS
+  FAILED
+}
+
+model Admin {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         AdminRole @default(ADMIN)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions          Session[]
+  issuedCertificates Certificate[]     @relation("IssuedByAdmin")
+  auditLogs         AuditLog[]
+  bulkBatches       BulkIssueBatch[]
+
+  @@map("admins")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  adminId   String
+  admin     Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  userAgent String?
+  ipAddress String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([adminId])
+  @@map("sessions")
+}
+
+model Recipient {
+  id           String   @id @default(uuid())
+  fullName     String
+  email        String   @unique
+  phone        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  certificates Certificate[]
+
+  @@map("recipients")
+}
+
+model CertificateTemplate {
+  id               String   @id @default(uuid())
+  name             String
+  slug             String   @unique
+  componentKey     String
+  organizationName String
+  logoUrl          String?
+  sealUrl          String?
+  titleText        String   @default("Certificate of Completion")
+  signerName       String
+  signerTitle      String
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  certificates Certificate[]
+
+  @@map("certificate_templates")
+}
+
+model CertificateCounter {
+  year      Int @id
+  lastValue Int @default(0)
+
+  @@map("certificate_counters")
+}
+
+model Certificate {
+  id                   String   @id @default(uuid())
+  certificateId        String   @unique
+  verificationToken    String   @unique
+  sequenceNumber       Int
+  issueYear            Int
+
+  recipientId          String
+  recipient            Recipient @relation(fields: [recipientId], references: [id])
+  recipientNameSnapshot  String
+  recipientEmailSnapshot String
+
+  templateId           String
+  template             CertificateTemplate @relation(fields: [templateId], references: [id])
+
+  title                String
+  programName          String
+  description          String?
+  issueDate            DateTime
+  completionDate       DateTime?
+
+  status               CertificateStatus @default(ISSUED)
+  revokedAt            DateTime?
+  revokedReason        String?
+
+  issuedByAdminId      String
+  issuedByAdmin        Admin    @relation("IssuedByAdmin", fields: [issuedByAdminId], references: [id])
+
+  verificationUrl      String
+  certificateFileUrl   String?
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  verificationLogs     CertificateVerificationLog[]
+  bulkRow              BulkIssueRow?
+
+  @@index([recipientEmailSnapshot])
+  @@index([status])
+  @@map("certificates")
+}
+
+model CertificateVerificationLog {
+  id            String   @id @default(uuid())
+  certificateId String?
+  certificate   Certificate? @relation(fields: [certificateId], references: [id], onDelete: SetNull)
+  lookupId      String
+  result        VerificationResult
+  ipHash        String?
+  userAgent     String?
+  verifiedAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  @@index([certificateId])
+  @@map("certificate_verification_logs")
+}
+
+model AuditLog {
+  id         String      @id @default(uuid())
+  adminId    String?
+  admin      Admin?      @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  action     AuditAction
+  entityType String
+  entityId   String
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime    @default(now())
+
+  @@index([adminId])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model BulkIssueBatch {
+  id            String   @id @default(uuid())
+  adminId       String
+  admin         Admin    @relation(fields: [adminId], references: [id])
+  filename      String
+  totalRows     Int
+  successCount  Int      @default(0)
+  failureCount  Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  rows          BulkIssueRow[]
+
+  @@map("bulk_issue_batches")
+}
+
+model BulkIssueRow {
+  id            String   @id @default(uuid())
+  batchId       String
+  batch         BulkIssueBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  rowNumber     Int
+  rawData       Json
+  status        BulkRowStatus
+  errorMessage  String?
+  certificateId String?  @unique
+  certificate   Certificate? @relation(fields: [certificateId], references: [id])
+  createdAt     DateTime @default(now())
+
+  @@index([batchId])
+  @@map("bulk_issue_rows")
+}

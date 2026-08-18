@@ -1,10 +1,15 @@
 import { QRCodeSVG } from 'qrcode.react';
 
-// Testing only — swap for the real verification domain before this ever ships.
-export const CERTIFICATE_VERIFY_BASE_URL = 'https://register.egalaiva.com/';
-
-export function buildVerificationUrl(certificateId: string, baseUrl: string = CERTIFICATE_VERIFY_BASE_URL) {
-  return `${baseUrl}${certificateId}`;
+export function buildVerificationUrl(
+  certificateId: string,
+  verificationToken?: string,
+  baseUrl: string = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+) {
+  const url = new URL(`/verify/${certificateId}`, baseUrl);
+  if (verificationToken) {
+    url.searchParams.set('t', verificationToken);
+  }
+  return url.toString();
 }
 
 interface CertificateQRCodeProps {
